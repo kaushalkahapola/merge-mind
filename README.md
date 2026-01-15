@@ -1,39 +1,40 @@
-# Root README.md for MergeMinD
-
 # MergeMinD - Semantic Git Conflict Resolver
 
-MergeMinD uses Abstract Syntax Tree (AST) parsing to automatically resolve Git conflicts in Python files and escalates ambiguous ones to your preferred AI model (Anthropic or OpenAI).
+MergeMinD uses Abstract Syntax Tree (AST) parsing to automatically resolve Git conflicts in Python files and escalates complex ones to your preferred AI model via an OpenAI-compatible interface.
 
-## Features
+## Core Features
 
-- **AST-Aware Classification:** 7 distinct conflict types (from identical to structural).
-- **Auto-Resolution:** Safe conflicts are resolved automatically with high confidence.
-- **AI-Human Integration:** Risky structural changes are resolved by AI for your review.
-- **VS Code Native:** Seamlessly integrated as a VS Code extension.
+- **AST-Aware Classification:** Automatically classifies conflicts into 7 categories (IDENTICAL, WHITESPACE, COMMENT, IMPORT, ADDITIVE, STRUCTURAL, UNKNOWN).
+- **Intelligent Auto-Resolution:** Safely resolves formatting, import, and additive changes with high confidence.
+- **AI-Powered Escalation:** Complex structural conflicts are sent to an LLM of your choice (OpenAI, Anthropic via proxy, etc.) for resolution.
+- **Human-in-the-Loop:** AI-proposed resolutions are presented in a Webview for user approval before being applied.
+- **VS Code Native:** Integrated UI including CodeLens, Sidebar TreeView, and Status Bar indicators.
+
+## Tech Stack
+
+- **Backend:** Python 3.12, FastAPI, `uv`, `tree-sitter-python`.
+- **Frontend:** TypeScript, VS Code Extension API, Axios.
+- **AI:** OpenAI-compatible client (Supports custom base URLs and any model like `gpt-4o`).
 
 ## Getting Started
 
-### Backend Setup (Python)
+For a complete step-by-step setup and verification guide, see [Manual Verification Guide](docs/manual_check.md).
 
-1.  Navigate to `backend/`.
-2.  Install `uv` if not already installed: `pip install uv` or follow [uv docs](https://github.com/astral-sh/uv).
-3.  Install dependencies and create venv: `uv sync`.
-4.  Run the server: `uv run uvicorn app.main:app --host 127.0.0.1 --port 7878`.
+### 1. Backend Setup
+1. `cd backend`
+2. `cp .env.example .env` (Add your `OPENAI_API_KEY`)
+3. `uv sync`
+4. `uv run uvicorn app.main:app --host 127.0.0.1 --port 7878 --reload`
 
-Or use Docker:
-```bash
-docker-compose up --build
-```
-
-### Extension Setup (TypeScript)
-
-1.  Navigate to `extension/`.
-2.  Install dependencies: `npm install`.
-3.  Compile: `npm run compile`.
-4.  Open `extension/` in VS Code and hit `F5` to start a new window with the extension loaded.
+### 2. Extension Setup
+1. `cd extension`
+2. `npm install`
+3. `npm run compile`
+4. Open the project in VS Code, go to the `Run and Debug` tab, and select `Launch Extension`.
 
 ## Project Structure
 
 - `backend/`: FastAPI server for AST analysis and AI resolution.
 - `extension/`: VS Code extension for UI and interaction.
-- `docs/`: Design documents and modular development plan.
+- `docs/`: Design documents, modular development plan, and manual check guide.
+- `tests/`: Extensive unit and integration tests for both backend logic and AI pipeline.
