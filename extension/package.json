@@ -14,10 +14,31 @@
   ],
   "main": "./out/extension.js",
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "mergemind-explorer",
+          "title": "MergeMinD",
+          "icon": "$(git-merge)"
+        }
+      ]
+    },
+    "views": {
+      "mergemind-explorer": [
+        {
+          "id": "mergemind.conflictView",
+          "name": "Conflicts"
+        }
+      ]
+    },
     "commands": [
       {
         "command": "mergemind.resolveAllSafe",
         "title": "MergeMinD: Resolve All Safe Conflicts"
+      },
+      {
+        "command": "mergemind.goToConflict",
+        "title": "MergeMinD: Go to Conflict"
       }
     ],
     "configuration": {
