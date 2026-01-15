@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { BackendClient } from './backendClient';
 import { ConflictLensProvider } from './ui/conflictLens';
 import { ConflictPanelProvider } from './ui/conflictPanel';
-import { ClassifiedConflict } from './models/types';
+import { ClassifiedConflict, AIResolutionRequest } from './models/types';
 
 let backendClient: BackendClient;
 let statusBarItem: vscode.StatusBarItem;
@@ -10,25 +10,20 @@ let lensProvider: ConflictLensProvider;
 let panelProvider: ConflictPanelProvider;
 
 export function activate(context: vscode.ExtensionContext) {
-    console.log('MergeMinD extension is now active');
-
     const config = vscode.workspace.getConfiguration('semanticResolver');
     const port = config.get<number>('backendPort', 7878);
     backendClient = new BackendClient(port);
 
-    // Initialize UI components
     lensProvider = new ConflictLensProvider();
     panelProvider = new ConflictPanelProvider();
     statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
     statusBarItem.command = 'mergemind.conflictView.focus';
 
-    // Register UI Providers
     context.subscriptions.push(
         vscode.languages.registerCodeLensProvider({ language: 'python' }, lensProvider),
         vscode.window.registerTreeDataProvider('mergemind.conflictView', panelProvider)
     );
 
-    // Subscriptions
     context.subscriptions.push(
         statusBarItem,
         vscode.window.onDidChangeActiveTextEditor(editor => {
@@ -37,55 +32,205 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.workspace.onDidSaveTextDocument(doc => analyzeConflicts(doc)),
         vscode.workspace.onDidChangeTextDocument(e => {
             if (vscode.window.activeTextEditor && e.document === vscode.window.activeTextEditor.document) {
-                // Throttle maybe? For now just re-analyze if markers changed
-                if (e.contentChanges.some(change => change.text.includes('<<<<<<<') || change.text.includes('>>>>>>>'))) {
+                if (e.contentChanges.some(change => change.text.includes('<<<<<<<'))) {
                     analyzeConflicts(e.document);
                 }
             }
         })
     );
 
-    // Initial analysis
     if (vscode.window.activeTextEditor) {
         analyzeConflicts(vscode.window.activeTextEditor.document);
     }
     checkBackendHealth();
-
-    // Register commands
     registerCommands(context);
 }
 
 function registerCommands(context: vscode.ExtensionContext) {
     context.subscriptions.push(
-        vscode.commands.registerCommand('mergemind.resolveAllSafe', () => {
-            vscode.window.showInformationMessage('MergeMinD: Resolving all safe conflicts...');
-        }),
-        vscode.commands.registerCommand('mergemind.applyResolution', (conflict: ClassifiedConflict) => {
-            vscode.window.showInformationMessage(`Applying resolution for ${conflict.conflict_class}`);
-            // Phase 24
-        }),
-        vscode.commands.registerCommand('mergemind.reviewConflict', (conflict: ClassifiedConflict) => {
-            vscode.window.showInformationMessage(`Reviewing structural conflict in line ${conflict.block.start_line}`);
-            // Phase 24
-        }),
         vscode.commands.registerCommand('mergemind.goToConflict', (conflict: ClassifiedConflict) => {
             const editor = vscode.window.activeTextEditor;
             if (editor) {
-                const line = Math.max(0, conflict.block.start_line - 1);
-                const range = new vscode.Range(line, 0, line, 0);
+                const range = new vscode.Range(conflict.block.start_line - 1, 0, conflict.block.end_line - 1, 0);
                 editor.selection = new vscode.Selection(range.start, range.end);
                 editor.revealRange(range, vscode.TextEditorRevealType.InCenter);
+            }
+        }),
+        
+        vscode.commands.registerCommand('mergemind.applyResolution', async (conflict: ClassifiedConflict) => {
+            if (!conflict.resolution) { return; }
+            const editor = vscode.window.activeTextEditor;
+            if (!editor) { return; }
+
+            const success = await applyTextReplacement(
+                editor.document.uri,
+                conflict.block.start_line - 1,
+                conflict.block.end_line,
+                conflict.resolution
+            );
+
+            if (success) {
+                vscode.window.showInformationMessage(`Applied ${conflict.conflict_class} resolution.`);
+                analyzeConflicts(editor.document);
+            }
+        }),
+
+        vscode.commands.registerCommand('mergemind.reviewConflict', async (conflict: ClassifiedConflict) => {
+            showAIReviewPanel(context, conflict);
+        }),
+
+        vscode.commands.registerCommand('mergemind.resolveAllSafe', async () => {
+            const editor = vscode.window.activeTextEditor;
+            if (!editor) { return; }
+            
+            const content = editor.document.getText();
+            try {
+                const conflicts = await backendClient.resolveFull({
+                    file_content: content,
+                    file_path: editor.document.fileName
+                });
+                
+                const safeConflicts = conflicts.filter(c => 
+                    c.resolution && 
+                    c.conflict_class !== 'STRUCTURAL' && 
+                    c.conflict_class !== 'UNKNOWN'
+                );
+
+                if (safeConflicts.length === 0) {
+                    vscode.window.showInformationMessage("No safe conflicts found to resolve.");
+                    return;
+                }
+
+                // Apply in reverse order to keep line numbers valid
+                safeConflicts.sort((a, b) => b.block.start_line - a.block.start_line);
+                
+                const edit = new vscode.WorkspaceEdit();
+                for (const c of safeConflicts) {
+                    const range = new vscode.Range(c.block.start_line - 1, 0, c.block.end_line, 0);
+                    edit.replace(editor.document.uri, range, c.resolution + '\n');
+                }
+                
+                await vscode.workspace.applyEdit(edit);
+                vscode.window.showInformationMessage(`Resolved ${safeConflicts.length} safe conflicts.`);
+                analyzeConflicts(editor.document);
+                
+            } catch (error) {
+                vscode.window.showErrorMessage(`Error in bulk resolve: ${error}`);
             }
         })
     );
 }
 
-async function analyzeConflicts(document: vscode.TextDocument) {
-    if (document.languageId !== 'python') { 
-        statusBarItem.hide();
-        return; 
+async function applyTextReplacement(uri: vscode.Uri, startLine: number, endLine: number, newText: string): Promise<boolean> {
+    const edit = new vscode.WorkspaceEdit();
+    // endLine is exclusive in VS Code Range but our end_line is 1-indexed inclusive of the marker line
+    const range = new vscode.Range(startLine, 0, endLine, 0);
+    edit.replace(uri, range, newText + '\n');
+    return vscode.workspace.applyEdit(edit);
+}
+
+async function showAIReviewPanel(context: vscode.ExtensionContext, conflict: ClassifiedConflict) {
+    const panel = vscode.window.createWebviewPanel(
+        'mergemindReview',
+        `Review Conflict: Line ${conflict.block.start_line}`,
+        vscode.ViewColumn.Two,
+        { enableScripts: true }
+    );
+
+    panel.webview.html = getLoadingHtml();
+
+    try {
+        const config = vscode.workspace.getConfiguration('semanticResolver');
+        const apiKey = config.get<string>('apiKey', '');
+        
+        if (!apiKey) {
+            panel.webview.html = getErrorHtml("API Key missing. Please set it in VS Code settings.");
+            return;
+        }
+
+        const editor = vscode.window.activeTextEditor;
+        const fileContext = editor ? editor.document.getText() : ""; // Simplified context
+
+        const aiResponse = await backendClient.resolveAI({
+            conflict: conflict,
+            file_context: fileContext,
+            api_key: apiKey,
+            model: config.get<string>('model', 'gpt-4o'),
+            base_url: config.get<string>('baseUrl')
+        });
+
+        panel.webview.html = getReviewHtml(conflict, aiResponse);
+
+        panel.webview.onDidReceiveMessage(async message => {
+            if (message.command === 'accept') {
+                const editor = vscode.window.activeTextEditor;
+                if (editor) {
+                    await applyTextReplacement(editor.document.uri, conflict.block.start_line - 1, conflict.block.end_line, message.text);
+                    panel.dispose();
+                    analyzeConflicts(editor.document);
+                }
+            } else if (message.command === 'reject') {
+                panel.dispose();
+            }
+        });
+
+    } catch (error) {
+        panel.webview.html = getErrorHtml(`AI call failed: ${error}`);
     }
-    
+}
+
+function getLoadingHtml() {
+    return `<html><body><h3>Resolving with AI...</h3></body></html>`;
+}
+
+function getErrorHtml(msg: string) {
+    return `<html><body><h3 style="color:red">Error</h3><p>${msg}</p></body></html>`;
+}
+
+function getReviewHtml(conflict: ClassifiedConflict, ai: any) {
+    return `
+    <html>
+    <head>
+        <style>
+            body { font-family: sans-serif; padding: 20px; line-height: 1.6; }
+            pre { background: #1e1e1e; color: #d4d4d4; padding: 15px; border-radius: 5px; overflow-x: auto; }
+            .actions { margin-top: 20px; display: flex; gap: 10px; }
+            button { padding: 10px 20px; cursor: pointer; border: none; border-radius: 3px; font-weight: bold; }
+            .btn-accept { background: #28a745; color: white; }
+            .btn-reject { background: #dc3545; color: white; }
+            .explanation { font-style: italic; color: #6a737d; margin-top: 10px; }
+        </style>
+    </head>
+    <body>
+        <h2>AI Proposed Resolution</h2>
+        <p><strong>Reason:</strong> ${conflict.reason}</p>
+        
+        <div class="explanation">
+            <strong>AI Explanation:</strong> ${ai.explanation}
+        </div>
+
+        <pre><code>${ai.resolution}</code></pre>
+
+        <div class="actions">
+            <button class="btn-accept" onclick="accept()">Accept Resolution</button>
+            <button class="btn-reject" onclick="reject()">Reject</button>
+        </div>
+
+        <script>
+            const vscode = acquireVsCodeApi();
+            function accept() {
+                vscode.postMessage({ command: 'accept', text: \`${ai.resolution}\` });
+            }
+            function reject() {
+                vscode.postMessage({ command: 'reject' });
+            }
+        </script>
+    </body>
+    </html>`;
+}
+
+async function analyzeConflicts(document: vscode.TextDocument) {
+    if (document.languageId !== 'python') { return; }
     const content = document.getText();
     if (!content.includes('<<<<<<<')) {
         lensProvider.updateConflicts(document.uri, []);
@@ -110,10 +255,7 @@ async function analyzeConflicts(document: vscode.TextDocument) {
 async function checkBackendHealth() {
     const isHealthy = await backendClient.checkHealth();
     if (!isHealthy) {
-        const selection = await vscode.window.showWarningMessage(
-            'MergeMinD: Backend service is not running.',
-            'Retry'
-        );
+        const selection = await vscode.window.showWarningMessage('MergeMinD: Backend service is not running.', 'Retry');
         if (selection === 'Retry') { checkBackendHealth(); }
     }
 }
@@ -121,7 +263,6 @@ async function checkBackendHealth() {
 function updateStatusBarCounts(conflicts: ClassifiedConflict[]) {
     const safe = conflicts.filter(c => c.resolution && c.conflict_class !== 'STRUCTURAL' && c.conflict_class !== 'UNKNOWN').length;
     const risky = conflicts.length - safe;
-    
     if (conflicts.length > 0) {
         statusBarItem.text = `$(git-merge) MergeMinD: ⚡${safe} ⚠${risky}`;
         statusBarItem.show();
