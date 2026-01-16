@@ -2,7 +2,13 @@
   "name": "mergemind",
   "displayName": "MergeMinD: Semantic Git Conflict Resolver",
   "description": "Smart, AST-aware Git conflict resolver for Python.",
-  "version": "0.1.0",
+  "version": "1.0.0",
+  "publisher": "mergemind",
+  "icon": "icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yourusername/mergemind"
+  },
   "engines": {
     "vscode": "^1.75.0"
   },

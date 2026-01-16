@@ -1,4 +1,7 @@
 import * as vscode from 'vscode';
+import * as path from 'path';
+import * as os from 'os';
+import { spawn, ChildProcess } from 'child_process';
 import { BackendClient } from './backendClient';
 import { AIClient } from './aiClient';
 import { ConflictLensProvider } from './ui/conflictLens';
@@ -9,10 +12,15 @@ let backendClient: BackendClient;
 let statusBarItem: vscode.StatusBarItem;
 let lensProvider: ConflictLensProvider;
 let panelProvider: ConflictPanelProvider;
+let bundledBackendProcess: ChildProcess | null = null;
 
 export function activate(context: vscode.ExtensionContext) {
     const config = vscode.workspace.getConfiguration('mergemind');
     const port = config.get<number>('backendPort', 7878);
+    
+    // Start bundled backend if available
+    startBundledBackend(context, port);
+    
     backendClient = new BackendClient(port);
 
     lensProvider = new ConflictLensProvider();
@@ -263,4 +271,64 @@ function updateStatusBarCounts(conflicts: ClassifiedConflict[]) {
     }
 }
 
-export function deactivate() {}
+export function deactivate() {
+    if (bundledBackendProcess) {
+        bundledBackendProcess.kill();
+    }
+}
+
+function getExecutablePath(context: vscode.ExtensionContext): string | null {
+    const platform = os.platform();
+    let executableName: string;
+
+    if (platform === 'win32') {
+        executableName = 'mergemind-backend.exe';
+    } else if (platform === 'darwin') {
+        executableName = 'mergemind-backend-macos';
+    } else {
+        executableName = 'mergemind-backend-linux';
+    }
+
+    return path.join(context.extensionPath, 'bin', executableName);
+}
+
+async function startBundledBackend(context: vscode.ExtensionContext, port: number) {
+    try {
+        const execPath = getExecutablePath(context);
+        const fs = require('fs');
+        
+        if (!fs.existsSync(execPath)) {
+            // Bundled executable not found - user will need local backend or manual setup
+            console.log('MergeMinD: Bundled backend executable not found. Using local backend on port ' + port);
+            return;
+        }
+
+        // Check if something is already running on the port
+        const healthCheck = new BackendClient(port);
+        const isHealthy = await healthCheck.checkHealth();
+        
+        if (isHealthy) {
+            console.log('MergeMinD: Backend already running on port ' + port);
+            return;
+        }
+
+        // Start the bundled executable
+        bundledBackendProcess = spawn(execPath, ['--port', port.toString()], {
+            detached: false,
+            stdio: 'ignore'
+        });
+
+        bundledBackendProcess.on('error', (err) => {
+            console.error('Failed to start bundled backend:', err);
+            vscode.window.showWarningMessage('MergeMinD: Could not start backend service.');
+        });
+
+        // Give it a moment to start
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        
+        console.log('MergeMinD: Bundled backend started successfully');
+
+    } catch (error) {
+        console.error('Error starting bundled backend:', error);
+    }
+}
