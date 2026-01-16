@@ -1,8 +1,9 @@
 import * as vscode from 'vscode';
 import { BackendClient } from './backendClient';
+import { AIClient } from './aiClient';
 import { ConflictLensProvider } from './ui/conflictLens';
 import { ConflictPanelProvider } from './ui/conflictPanel';
-import { ClassifiedConflict, AIResolutionRequest } from './models/types';
+import { ClassifiedConflict } from './models/types';
 
 let backendClient: BackendClient;
 let statusBarItem: vscode.StatusBarItem;
@@ -101,7 +102,6 @@ function registerCommands(context: vscode.ExtensionContext) {
                     return;
                 }
 
-                // Apply in reverse order to keep line numbers valid
                 safeConflicts.sort((a, b) => b.block.start_line - a.block.start_line);
                 
                 const edit = new vscode.WorkspaceEdit();
@@ -123,7 +123,6 @@ function registerCommands(context: vscode.ExtensionContext) {
 
 async function applyTextReplacement(uri: vscode.Uri, startLine: number, endLine: number, newText: string): Promise<boolean> {
     const edit = new vscode.WorkspaceEdit();
-    // endLine is exclusive in VS Code Range but our end_line is 1-indexed inclusive of the marker line
     const range = new vscode.Range(startLine, 0, endLine, 0);
     edit.replace(uri, range, newText + '\n');
     return vscode.workspace.applyEdit(edit);
@@ -137,27 +136,28 @@ async function showAIReviewPanel(context: vscode.ExtensionContext, conflict: Cla
         { enableScripts: true }
     );
 
-    panel.webview.html = getLoadingHtml();
+    panel.webview.html = `<html><body><h3>Resolving with AI...</h3></body></html>`;
 
     try {
         const config = vscode.workspace.getConfiguration('mergemind');
         const apiKey = config.get<string>('apiKey', '');
         
         if (!apiKey) {
-            panel.webview.html = getErrorHtml("API Key missing. Please set it in VS Code settings.");
+            panel.webview.html = `<html><body><h3 style="color:red">Error</h3><p>API Key missing. Please set it in VS Code settings.</p></body></html>`;
             return;
         }
 
+        // Initialize AI Client directly in extension
+        const aiClient = new AIClient(apiKey, config.get<string>('baseUrl'));
+        
         const editor = vscode.window.activeTextEditor;
-        const fileContext = editor ? editor.document.getText() : ""; // Simplified context
+        const fileContext = editor ? editor.document.getText() : ""; 
 
-        const aiResponse = await backendClient.resolveAI({
-            conflict: conflict,
-            file_context: fileContext,
-            api_key: apiKey,
-            model: config.get<string>('model', 'gpt-4o'),
-            base_url: config.get<string>('baseUrl')
-        });
+        const aiResponse = await aiClient.resolveConflict(
+            conflict, 
+            fileContext, 
+            config.get<string>('model', 'gpt-4o')
+        );
 
         panel.webview.html = getReviewHtml(conflict, aiResponse);
 
@@ -175,16 +175,8 @@ async function showAIReviewPanel(context: vscode.ExtensionContext, conflict: Cla
         });
 
     } catch (error) {
-        panel.webview.html = getErrorHtml(`AI call failed: ${error}`);
+        panel.webview.html = `<html><body><h3 style="color:red">Error</h3><p>AI call failed: ${error}</p></body></html>`;
     }
-}
-
-function getLoadingHtml() {
-    return `<html><body><h3>Resolving with AI...</h3></body></html>`;
-}
-
-function getErrorHtml(msg: string) {
-    return `<html><body><h3 style="color:red">Error</h3><p>${msg}</p></body></html>`;
 }
 
 function getReviewHtml(conflict: ClassifiedConflict, ai: any) {
@@ -219,7 +211,7 @@ function getReviewHtml(conflict: ClassifiedConflict, ai: any) {
         <script>
             const vscode = acquireVsCodeApi();
             function accept() {
-                vscode.postMessage({ command: 'accept', text: \`${ai.resolution}\` });
+                vscode.postMessage({ command: 'accept', text: \`${ai.resolution.replace(/`/g, '\\`').replace(/\$/g, '\\$')}\` });
             }
             function reject() {
                 vscode.postMessage({ command: 'reject' });

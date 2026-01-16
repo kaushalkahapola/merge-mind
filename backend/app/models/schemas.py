@@ -32,21 +32,6 @@ class ClassifiedConflict(BaseModel):
     reason: str  # human-readable explanation
 
 
-class AIResolutionRequest(BaseModel):
-    conflict: ClassifiedConflict
-    file_context: str  # ±30 lines around conflict
-    provider: Optional[str] = "openai"  # kept for legacy/logic
-    model: str = "gpt-4o"
-    api_key: str
-    base_url: Optional[str] = None
-
-
-class AIResolutionResponse(BaseModel):
-    resolution: str
-    explanation: str
-    confidence: float = Field(ge=0.0, le=1.0)
-
-
 class ParseRequest(BaseModel):
     file_content: str
     file_path: Optional[str] = "unknown.py"

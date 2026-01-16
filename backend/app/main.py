@@ -10,13 +10,10 @@ from app.models.schemas import (
     ConflictBlock,
     ParseRequest,
     ClassifiedConflict,
-    AIResolutionResponse,
-    AIResolutionRequest,
 )
 from app.parser.conflict_parser import parse_conflicts
 from app.parser.ast_parser import parse_with_stdlib
 from app.classifier.classifier import Classifier
-from app.resolver.ai_client import AIClient
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -108,8 +105,6 @@ async def resolve_full(request: ParseRequest):
         # 1. Parse
         blocks = parse_conflicts(request.file_content)
         for block in blocks:
-            # We use dedent here because conflict blocks within functions/classes
-            # will have leading indentation that makes them invalid as standalone modules.
             block.ours_ast_valid = parse_with_stdlib(
                 textwrap.dedent(block.ours_raw)
             ).is_valid
@@ -123,21 +118,6 @@ async def resolve_full(request: ParseRequest):
         return results
     except Exception as e:
         logger.error(f"Error in full resolution pipeline: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.post("/resolve/ai", response_model=AIResolutionResponse)
-async def resolve_with_ai(request: AIResolutionRequest):
-    """
-    Resolves a structural or unknown conflict using an AI provider.
-    """
-    try:
-        # User-provided API key and base_url are used per-request
-        client = AIClient(api_key=request.api_key, base_url=request.base_url)
-        response = client.resolve_conflict(request)
-        return response
-    except Exception as e:
-        logger.error(f"Error in AI resolution: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
