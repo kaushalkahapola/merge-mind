@@ -44,27 +44,27 @@
     "configuration": {
       "title": "MergeMinD",
       "properties": {
-        "semanticResolver.apiProvider": {
+        "mergemind.apiProvider": {
           "type": "string",
           "default": "openai",
           "description": "AI provider (currently only openai-compatible is supported)."
         },
-        "semanticResolver.apiKey": {
+        "mergemind.apiKey": {
           "type": "string",
           "default": "",
           "description": "User API key for the AI provider."
         },
-        "semanticResolver.baseUrl": {
+        "mergemind.baseUrl": {
           "type": "string",
           "default": "",
           "description": "Optional: Custom base URL for the AI provider."
         },
-        "semanticResolver.model": {
+        "mergemind.model": {
           "type": "string",
           "default": "gpt-4o",
           "description": "The AI model to use for structural conflicts."
         },
-        "semanticResolver.backendPort": {
+        "mergemind.backendPort": {
           "type": "number",
           "default": 7878,
           "description": "Port the Python backend is running on."

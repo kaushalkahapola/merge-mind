@@ -10,7 +10,7 @@ let lensProvider: ConflictLensProvider;
 let panelProvider: ConflictPanelProvider;
 
 export function activate(context: vscode.ExtensionContext) {
-    const config = vscode.workspace.getConfiguration('semanticResolver');
+    const config = vscode.workspace.getConfiguration('mergemind');
     const port = config.get<number>('backendPort', 7878);
     backendClient = new BackendClient(port);
 
@@ -140,7 +140,7 @@ async function showAIReviewPanel(context: vscode.ExtensionContext, conflict: Cla
     panel.webview.html = getLoadingHtml();
 
     try {
-        const config = vscode.workspace.getConfiguration('semanticResolver');
+        const config = vscode.workspace.getConfiguration('mergemind');
         const apiKey = config.get<string>('apiKey', '');
         
         if (!apiKey) {
