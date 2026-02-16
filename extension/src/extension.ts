@@ -277,7 +277,7 @@ export function deactivate() {
     }
 }
 
-function getExecutablePath(context: vscode.ExtensionContext): string | null {
+function getExecutablePath(context: vscode.ExtensionContext): string {
     const platform = os.platform();
     let executableName: string;
 
@@ -313,12 +313,13 @@ async function startBundledBackend(context: vscode.ExtensionContext, port: numbe
         }
 
         // Start the bundled executable
-        bundledBackendProcess = spawn(execPath, ['--port', port.toString()], {
+        const child = spawn(execPath, ['--port', port.toString()], {
             detached: false,
             stdio: 'ignore'
         });
+        bundledBackendProcess = child;
 
-        bundledBackendProcess.on('error', (err) => {
+        child.on('error', (err) => {
             console.error('Failed to start bundled backend:', err);
             vscode.window.showWarningMessage('MergeMinD: Could not start backend service.');
         });
