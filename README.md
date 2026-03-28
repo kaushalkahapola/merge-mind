@@ -16,8 +16,9 @@ MergeMinD uses Abstract Syntax Tree (AST) parsing to automatically resolve Git c
 ### Backend Setup (Python)
 
 1.  Navigate to `backend/`.
-2.  Install dependencies: `pip install -r requirements.txt`.
-3.  Run the server: `uvicorn app.main:app --host 127.0.0.1 --port 7878`.
+2.  Install `uv` if not already installed: `pip install uv` or follow [uv docs](https://github.com/astral-sh/uv).
+3.  Install dependencies and create venv: `uv sync`.
+4.  Run the server: `uv run uvicorn app.main:app --host 127.0.0.1 --port 7878`.
 
 Or use Docker:
 ```bash
