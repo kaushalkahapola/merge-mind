@@ -1,0 +1,6 @@
+fastapi
+uvicorn
+pydantic
+tree-sitter-python
+pytest
+httpx

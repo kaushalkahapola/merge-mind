@@ -1,0 +1,61 @@
+{
+  "name": "mergemind",
+  "displayName": "MergeMinD: Semantic Git Conflict Resolver",
+  "description": "Smart, AST-aware Git conflict resolver for Python.",
+  "version": "0.1.0",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onLanguage:python"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "mergemind.resolveAllSafe",
+        "title": "MergeMinD: Resolve All Safe Conflicts"
+      }
+    ],
+    "configuration": {
+      "title": "MergeMinD",
+      "properties": {
+        "semanticResolver.apiProvider": {
+          "type": "string",
+          "default": "anthropic",
+          "enum": ["anthropic", "openai"],
+          "description": "AI provider for structural conflicts."
+        },
+        "semanticResolver.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "User API key for the selected AI provider."
+        },
+        "semanticResolver.backendPort": {
+          "type": "number",
+          "default": 7878,
+          "description": "Port the Python backend is running on."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "pretest": "npm run compile && npm run lint",
+    "lint": "eslint src --ext ts",
+    "test": "node ./out/test/runTest.js"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.75.0",
+    "@types/node": "16.x",
+    "@typescript-eslint/eslint-plugin": "^5.53.0",
+    "@typescript-eslint/parser": "^5.53.0",
+    "eslint": "^8.34.0",
+    "typescript": "^4.9.5"
+  }
+}
