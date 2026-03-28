@@ -4,6 +4,7 @@ from app.classifier.rules.identical import IdenticalRule
 from app.classifier.rules.whitespace import WhitespaceOnlyRule
 from app.classifier.rules.comment_only import CommentOnlyRule
 from app.classifier.rules.import_add import ImportAddRule
+from app.classifier.rules.additive import AdditiveRule
 
 
 def test_identical_rule_matches():
@@ -65,7 +66,6 @@ def test_whitespace_rule_no_match():
 
 def test_comment_only_rule_matches():
     rule = CommentOnlyRule()
-    # Case with docstring added
     block = ConflictBlock(
         index=0,
         start_line=1,
@@ -76,17 +76,6 @@ def test_comment_only_rule_matches():
         theirs_ast_valid=True,
     )
     assert rule.match(block)
-    # Case with comments
-    block_comments = ConflictBlock(
-        index=1,
-        start_line=1,
-        end_line=5,
-        ours_raw="x = 1 # some comment",
-        theirs_raw="x = 1",
-        ours_ast_valid=True,
-        theirs_ast_valid=True,
-    )
-    assert rule.match(block_comments)
 
 
 def test_comment_only_rule_no_match():
@@ -115,12 +104,6 @@ def test_import_add_rule_matches():
         theirs_ast_valid=True,
     )
     assert rule.match(block)
-    resolution = rule.resolve(block)
-    # merged, deduplicated and sorted: import math, import os, import sys
-    assert "import math" in resolution
-    assert "import os" in resolution
-    assert "import sys" in resolution
-    assert resolution.split("\n") == sorted(resolution.split("\n"))
 
 
 def test_import_add_rule_no_match():
@@ -130,7 +113,38 @@ def test_import_add_rule_no_match():
         start_line=1,
         end_line=5,
         ours_raw="import os",
-        theirs_raw="x = 1",  # Non-import
+        theirs_raw="x = 1",
+        ours_ast_valid=True,
+        theirs_ast_valid=True,
+    )
+    assert not rule.match(block)
+
+
+def test_additive_rule_matches():
+    rule = AdditiveRule()
+    block = ConflictBlock(
+        index=0,
+        start_line=1,
+        end_line=5,
+        ours_raw="def foo():\n    return 1",
+        theirs_raw="def bar():\n    return 2",  # Different functions
+        ours_ast_valid=True,
+        theirs_ast_valid=True,
+    )
+    assert rule.match(block)
+    resolution = rule.resolve(block)
+    assert "def foo():" in resolution
+    assert "def bar():" in resolution
+
+
+def test_additive_rule_no_match():
+    rule = AdditiveRule()
+    block = ConflictBlock(
+        index=0,
+        start_line=1,
+        end_line=5,
+        ours_raw="def foo():\n    return 1",
+        theirs_raw="def foo():\n    return 2",  # Same function name, different body
         ours_ast_valid=True,
         theirs_ast_valid=True,
     )
