@@ -1,5 +1,6 @@
 import logging
 import time
+import textwrap
 from typing import List, Optional
 from fastapi import FastAPI, Request, status, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,6 +16,7 @@ from app.models.schemas import (
 from app.parser.conflict_parser import parse_conflicts
 from app.parser.ast_parser import parse_with_stdlib
 from app.classifier.classifier import Classifier
+from app.resolver.ai_client import AIClient
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -70,11 +72,11 @@ async def parse_file(request: ParseRequest):
         # Add basic AST validity info
         for block in blocks:
             # Check ours
-            ours_info = parse_with_stdlib(block.ours_raw)
+            ours_info = parse_with_stdlib(textwrap.dedent(block.ours_raw))
             block.ours_ast_valid = ours_info.is_valid
 
             # Check theirs
-            theirs_info = parse_with_stdlib(block.theirs_raw)
+            theirs_info = parse_with_stdlib(textwrap.dedent(block.theirs_raw))
             block.theirs_ast_valid = theirs_info.is_valid
 
         return blocks
@@ -106,8 +108,14 @@ async def resolve_full(request: ParseRequest):
         # 1. Parse
         blocks = parse_conflicts(request.file_content)
         for block in blocks:
-            block.ours_ast_valid = parse_with_stdlib(block.ours_raw).is_valid
-            block.theirs_ast_valid = parse_with_stdlib(block.theirs_raw).is_valid
+            # We use dedent here because conflict blocks within functions/classes
+            # will have leading indentation that makes them invalid as standalone modules.
+            block.ours_ast_valid = parse_with_stdlib(
+                textwrap.dedent(block.ours_raw)
+            ).is_valid
+            block.theirs_ast_valid = parse_with_stdlib(
+                textwrap.dedent(block.theirs_raw)
+            ).is_valid
 
         # 2. Classify
         classifier = Classifier()
@@ -116,11 +124,6 @@ async def resolve_full(request: ParseRequest):
     except Exception as e:
         logger.error(f"Error in full resolution pipeline: {e}")
         raise HTTPException(status_code=500, detail=str(e))
-
-
-from app.resolver.ai_client import AIClient
-
-# ...
 
 
 @app.post("/resolve/ai", response_model=AIResolutionResponse)

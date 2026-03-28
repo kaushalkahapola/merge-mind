@@ -1,4 +1,5 @@
 import ast
+import textwrap
 from typing import Optional, List
 from app.models.schemas import ConflictBlock, ConflictClass
 from app.classifier.rules.base import Rule
@@ -16,7 +17,7 @@ class CommentOnlyRule(Rule):
 
     @property
     def priority(self) -> int:
-        return 3
+        return 2
 
     @property
     def conflict_class(self) -> ConflictClass:
@@ -40,15 +41,11 @@ class CommentOnlyRule(Rule):
     def match(self, block: ConflictBlock) -> bool:
         """
         Parses both sides, strips docstrings, and compares structure.
-        Note: ast.parse() doesn't include comments, so they are ignored by default.
-        Docstrings ARE included in AST, so we strip them manually.
         """
-        if not block.ours_ast_valid or not block.theirs_ast_valid:
-            return False
-
         try:
-            tree_ours = ast.parse(block.ours_raw)
-            tree_theirs = ast.parse(block.theirs_raw)
+            # We use dedent here to handle conflicts within indented blocks
+            tree_ours = ast.parse(textwrap.dedent(block.ours_raw))
+            tree_theirs = ast.parse(textwrap.dedent(block.theirs_raw))
 
             self._strip_docstrings(tree_ours)
             self._strip_docstrings(tree_theirs)
@@ -59,8 +56,7 @@ class CommentOnlyRule(Rule):
 
     def resolve(self, block: ConflictBlock) -> Optional[str]:
         """
-        In a real implementation, we would merge the comments/docstrings.
-        For now, we prefer the one with more content (likely the one with the new docstring).
+        Prefer the one with more content (likely new docstring).
         """
         if len(block.ours_raw) >= len(block.theirs_raw):
             return block.ours_raw

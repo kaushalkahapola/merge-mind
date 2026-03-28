@@ -1,4 +1,5 @@
 import ast
+import textwrap
 from typing import Optional, List, Set
 from app.models.schemas import ConflictBlock, ConflictClass
 from app.classifier.rules.base import Rule
@@ -28,7 +29,7 @@ class ImportAddRule(Rule):
         Returns None if there are non-import statements.
         """
         try:
-            tree = ast.parse(code)
+            tree = ast.parse(textwrap.dedent(code))
             import_strings = set()
             for node in tree.body:
                 if isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -53,9 +54,8 @@ class ImportAddRule(Rule):
         """
         Checks if both ours and theirs are exclusively import statements.
         """
-        if not block.ours_ast_valid or not block.theirs_ast_valid:
-            return False
-
+        # Note: we check raw even if ours_ast_valid was false,
+        # because dedent might make it valid.
         ours_imports = self._get_imports(block.ours_raw)
         theirs_imports = self._get_imports(block.theirs_raw)
 

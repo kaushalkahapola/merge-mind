@@ -1,4 +1,5 @@
 import ast
+import textwrap
 from typing import Optional, List, Set, Dict
 from app.models.schemas import ConflictBlock, ConflictClass
 from app.classifier.rules.base import Rule
@@ -6,15 +7,8 @@ from app.classifier.rules.base import Rule
 
 class AdditiveRule(Rule):
     """
-    Matches if one or both sides ONLY added new top-level definitions
-    (functions, classes, variables) that do not overlap.
-    In a conflict, we check if one side is a structural subset of the other,
-    or if both sides added independent new nodes.
-
-    Simplified version:
-    1. Extract all top-level definition names from both sides.
-    2. Check if the intersection of names is empty OR if the overlapping
-       definitions are identical.
+    Matches if one or both sides ONLY added new top-level entities
+    (functions, classes, variables, statements) that do not overlap.
     """
 
     @property
@@ -29,77 +23,68 @@ class AdditiveRule(Rule):
     def conflict_class(self) -> ConflictClass:
         return ConflictClass.ADDITIVE
 
-    def _get_top_level_defs(self, code: str) -> Dict[str, ast.AST]:
+    def _get_top_level_entities(self, code: str) -> Dict[str, ast.AST]:
         """
-        Returns a dictionary mapping top-level names to their AST nodes.
+        Returns a dictionary mapping top-level entity descriptions to their AST nodes.
         """
         try:
-            tree = ast.parse(code)
-            defs = {}
-            for node in tree.body:
+            tree = ast.parse(textwrap.dedent(code))
+            entities = {}
+            for i, node in enumerate(tree.body):
                 if isinstance(
                     node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
                 ):
-                    defs[node.name] = node
+                    entities[f"def:{node.name}"] = node
                 elif isinstance(node, ast.Assign):
                     for target in node.targets:
                         if isinstance(target, ast.Name):
-                            defs[target.id] = node
-                # We ignore other types for this rule to be safe
-            return defs
+                            entities[f"var:{target.id}"] = node
+                else:
+                    # Statement-based entities
+                    entities[f"stmt:{i}:{type(node).__name__}"] = node
+            return entities
         except:
             return {}
 
     def match(self, block: ConflictBlock) -> bool:
         """
-        Matches if both sides are valid ASTs and we can safely merge additions.
+        Matches if there are no structural conflicts between additions.
         """
-        if not block.ours_ast_valid or not block.theirs_ast_valid:
+        ours_entities = self._get_top_level_entities(block.ours_raw)
+        theirs_entities = self._get_top_level_entities(block.theirs_raw)
+
+        if not ours_entities and not theirs_entities:
             return False
 
-        ours_defs = self._get_top_level_defs(block.ours_raw)
-        theirs_defs = self._get_top_level_defs(block.theirs_raw)
-
-        if not ours_defs and not theirs_defs:
-            return False
-
-        # If one side is empty (but valid AST), it's additive
         if not block.ours_raw.strip() or not block.theirs_raw.strip():
             return True
 
-        # Check for name collisions
-        ours_names = set(ours_defs.keys())
-        theirs_names = set(theirs_defs.keys())
-        common_names = ours_names.intersection(theirs_names)
+        ours_names = set(ours_entities.keys())
+        theirs_names = set(theirs_entities.keys())
+        common_keys = ours_names.intersection(theirs_names)
 
-        # If there are common names, they must have identical code
-        # (This handles cases where one side added a function and the other didn't touch it,
-        # but the conflict block includes some common context).
         from app.parser.ast_parser import compare_ast_structure
 
-        for name in common_names:
-            if not compare_ast_structure(ours_defs[name], theirs_defs[name]):
+        for key in common_keys:
+            if not compare_ast_structure(ours_entities[key], theirs_entities[key]):
                 return False
 
         return True
 
     def resolve(self, block: ConflictBlock) -> Optional[str]:
-        """
-        Merges definitions from both sides.
-        """
-        ours_defs = self._get_top_level_defs(block.ours_raw)
-        theirs_defs = self._get_top_level_defs(block.theirs_raw)
+        ours_entities = self._get_top_level_entities(block.ours_raw)
+        theirs_entities = self._get_top_level_entities(block.theirs_raw)
 
-        all_names = sorted(list(set(ours_defs.keys()) | set(theirs_defs.keys())))
+        all_keys = sorted(list(set(ours_entities.keys()) | set(theirs_entities.keys())))
 
         resolved_nodes = []
-        for name in all_names:
-            if name in ours_defs:
-                resolved_nodes.append(ast.unparse(ours_defs[name]))
+        for key in all_keys:
+            if key in ours_entities:
+                resolved_nodes.append(ast.unparse(ours_entities[key]))
             else:
-                resolved_nodes.append(ast.unparse(theirs_defs[name]))
+                resolved_nodes.append(ast.unparse(theirs_entities[key]))
 
         return "\n\n".join(resolved_nodes)
 
     def get_reason(self, block: ConflictBlock) -> str:
-        return "Both sides added independent new definitions. Merged both."
+        return "Both sides added independent new code entities. Merged both."

@@ -1,4 +1,5 @@
 import ast
+import textwrap
 from typing import Optional, List, Set, Dict
 from app.models.schemas import ConflictBlock, ConflictClass
 from app.classifier.rules.base import Rule
@@ -8,8 +9,7 @@ from app.parser.ast_parser import compare_ast_structure
 class StructuralRule(Rule):
     """
     Matches if both sides are valid ASTs but they modified the SAME
-    top-level definition in different ways.
-    This rule doesn't resolve; it flags for AI.
+    top-level definition or statement in different ways.
     """
 
     @property
@@ -24,46 +24,64 @@ class StructuralRule(Rule):
     def conflict_class(self) -> ConflictClass:
         return ConflictClass.STRUCTURAL
 
-    def _get_top_level_defs(self, code: str) -> Dict[str, ast.AST]:
+    def _get_top_level_entities(self, code: str) -> Dict[str, ast.AST]:
+        """
+        Returns a dictionary mapping top-level entity descriptions to their AST nodes.
+        Entities are functions, classes, or a string representation of other statements.
+        """
         try:
-            tree = ast.parse(code)
-            defs = {}
-            for node in tree.body:
+            tree = ast.parse(textwrap.dedent(code))
+            entities = {}
+            for i, node in enumerate(tree.body):
                 if isinstance(
                     node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
                 ):
-                    defs[node.name] = node
+                    entities[f"def:{node.name}"] = node
                 elif isinstance(node, ast.Assign):
+                    # Handle top level assignments
                     for target in node.targets:
                         if isinstance(target, ast.Name):
-                            defs[target.id] = node
-            return defs
+                            entities[f"var:{target.id}"] = node
+                else:
+                    # For other statements, we use their index or type as a proxy
+                    # if they are within a conflict block.
+                    entities[f"stmt:{i}:{type(node).__name__}"] = node
+            return entities
         except:
             return {}
 
     def match(self, block: ConflictBlock) -> bool:
         """
-        Matches if there's an overlap in definition names and the code is different.
+        Matches if there's an overlap in entity keys and the code is structurally different.
         """
-        if not block.ours_ast_valid or not block.theirs_ast_valid:
-            return False
+        ours_entities = self._get_top_level_entities(block.ours_raw)
+        theirs_entities = self._get_top_level_entities(block.theirs_raw)
 
-        ours_defs = self._get_top_level_defs(block.ours_raw)
-        theirs_defs = self._get_top_level_defs(block.theirs_raw)
+        common_keys = set(ours_entities.keys()).intersection(
+            set(theirs_entities.keys())
+        )
 
-        common_names = set(ours_defs.keys()).intersection(set(theirs_defs.keys()))
+        for key in common_keys:
+            if not compare_ast_structure(ours_entities[key], theirs_entities[key]):
+                self._last_matched_key = key
+                return True
 
-        for name in common_names:
-            if not compare_ast_structure(ours_defs[name], theirs_defs[name]):
-                # Both sides modified the same name differently
-                self._last_matched_name = name
+        # Also check if they both have ONLY one statement each and it's different
+        if len(ours_entities) == 1 and len(theirs_entities) == 1:
+            key_ours = list(ours_entities.keys())[0]
+            key_theirs = list(theirs_entities.keys())[0]
+            if not compare_ast_structure(
+                ours_entities[key_ours], theirs_entities[key_theirs]
+            ):
+                self._last_matched_key = "statement"
                 return True
 
         return False
 
     def resolve(self, block: ConflictBlock) -> Optional[str]:
-        return None  # Must be resolved by AI or human
+        return None
 
     def get_reason(self, block: ConflictBlock) -> str:
-        name = getattr(self, "_last_matched_name", "a definition")
-        return f"Both sides modified the same definition `{name}` in different ways. Needs structural review."
+        key = getattr(self, "_last_matched_key", "a definition")
+        clean_name = key.split(":")[-1] if ":" in key else key
+        return f"Both sides modified the same entity `{clean_name}` in different ways. Needs structural review."
