@@ -1,57 +1,52 @@
 import logging
 import time
-from fastapi import FastAPI, Request, status
+from typing import List, Optional
+from fastapi import FastAPI, Request, status, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from typing import List
 
 from app.models.schemas import (
     ConflictBlock,
+    ParseRequest,
     ClassifiedConflict,
-    AIResolutionRequest,
     AIResolutionResponse,
+    AIResolutionRequest,
 )
+from app.parser.conflict_parser import parse_conflicts
+from app.parser.ast_parser import parse_with_stdlib
 
-# Setup logging
+# Configure logging
 logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("mergemind")
+logger = logging.getLogger(__name__)
 
-app = FastAPI(title="MergeMinD Backend")
+app = FastAPI(title="MergeMinD Backend", version="0.1.0")
 
-# CORS Configuration
-# For local development, allow localhost:3000 (standard for extensions)
-# and potentially other ports if needed.
-origins = [
-    "http://localhost",
-    "http://localhost:3000",
-    "vscode-webview://*",  # VS Code webview
-]
-
+# Middleware for CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,
+    allow_origins=["vscode-webview://*", "http://localhost:3000"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
-# Request/Response Logging Middleware
+# Logging middleware
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
     start_time = time.time()
     response = await call_next(request)
-    duration = time.time() - start_time
+    process_time = (time.time() - start_time) * 1000
     logger.info(
-        f"{request.method} {request.url.path} - Status: {response.status_code} - Duration: {duration:.4f}s"
+        f"Method: {request.method} Path: {request.url.path} Duration: {process_time:.2f}ms Status: {response.status_code}"
     )
     return response
 
 
-# Exception Handling
+# Global exception handler
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
-    logger.error(f"Global exception handler caught: {exc}", exc_info=True)
+    logger.error(f"Global exception: {exc}", exc_info=True)
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={"message": "An internal server error occurred", "detail": str(exc)},
@@ -59,15 +54,32 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 
 @app.get("/health")
-async def health_check():
-    return {"status": "ok", "timestamp": time.time()}
+async def health():
+    return {"status": "ok", "service": "mergemind-backend", "timestamp": time.time()}
 
 
-# Placeholder endpoints for Phase 7, 16, 20
 @app.post("/parse", response_model=List[ConflictBlock])
-async def parse_conflicts(request: dict):
-    # TODO: Implement Phase 4 & Phase 7
-    return []
+async def parse_file(request: ParseRequest):
+    """
+    Parses file content and extracts conflict blocks with basic AST validation.
+    """
+    try:
+        blocks = parse_conflicts(request.file_content)
+
+        # Add basic AST validity info
+        for block in blocks:
+            # Check ours
+            ours_info = parse_with_stdlib(block.ours_raw)
+            block.ours_ast_valid = ours_info.is_valid
+
+            # Check theirs
+            theirs_info = parse_with_stdlib(block.theirs_raw)
+            block.theirs_ast_valid = theirs_info.is_valid
+
+        return blocks
+    except Exception as e:
+        logger.error(f"Error parsing file: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/classify", response_model=List[ClassifiedConflict])

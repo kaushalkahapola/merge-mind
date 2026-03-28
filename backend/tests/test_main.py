@@ -43,3 +43,21 @@ def test_parse_empty_placeholder():
     response = client.post("/parse", json={"file_content": "", "file_path": "test.py"})
     assert response.status_code == 200
     assert response.json() == []
+
+
+def test_parse_conflict_endpoint():
+    content = """<<<<<<< HEAD
+print("ours")
+=======
+print("theirs")
+>>>>>>> branch
+"""
+    response = client.post(
+        "/parse", json={"file_content": content, "file_path": "test.py"}
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data) == 1
+    assert data[0]["ours_raw"] == 'print("ours")'
+    assert data[0]["ours_ast_valid"] == True
+    assert data[0]["theirs_ast_valid"] == True

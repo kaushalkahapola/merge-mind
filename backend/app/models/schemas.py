@@ -43,3 +43,8 @@ class AIResolutionResponse(BaseModel):
     resolution: str
     explanation: str
     confidence: float = Field(ge=0.0, le=1.0)
+
+
+class ParseRequest(BaseModel):
+    file_content: str
+    file_path: Optional[str] = "unknown.py"
