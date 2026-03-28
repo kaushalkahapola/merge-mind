@@ -14,6 +14,7 @@ from app.models.schemas import (
 )
 from app.parser.conflict_parser import parse_conflicts
 from app.parser.ast_parser import parse_with_stdlib
+from app.classifier.classifier import Classifier
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -84,8 +85,37 @@ async def parse_file(request: ParseRequest):
 
 @app.post("/classify", response_model=List[ClassifiedConflict])
 async def classify_conflicts(blocks: List[ConflictBlock]):
-    # TODO: Implement Phase 8-16
-    return []
+    """
+    Classifies a list of conflict blocks using the rule engine.
+    """
+    try:
+        classifier = Classifier()
+        results = classifier.classify_all(blocks)
+        return results
+    except Exception as e:
+        logger.error(f"Error classifying conflicts: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/resolve/full", response_model=List[ClassifiedConflict])
+async def resolve_full(request: ParseRequest):
+    """
+    Convenience endpoint: Parse + Classify in one shot.
+    """
+    try:
+        # 1. Parse
+        blocks = parse_conflicts(request.file_content)
+        for block in blocks:
+            block.ours_ast_valid = parse_with_stdlib(block.ours_raw).is_valid
+            block.theirs_ast_valid = parse_with_stdlib(block.theirs_raw).is_valid
+
+        # 2. Classify
+        classifier = Classifier()
+        results = classifier.classify_all(blocks)
+        return results
+    except Exception as e:
+        logger.error(f"Error in full resolution pipeline: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/resolve/ai", response_model=AIResolutionResponse)

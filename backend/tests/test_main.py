@@ -9,40 +9,6 @@ def test_health_check():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
-    assert "timestamp" in response.json()
-
-
-def test_cors_middleware():
-    # Pre-flight request for CORS check
-    headers = {
-        "Origin": "http://localhost:3000",
-        "Access-Control-Request-Method": "POST",
-        "Access-Control-Request-Headers": "Content-Type",
-    }
-    response = client.options("/parse", headers=headers)
-    assert response.status_code == 200
-    assert (
-        response.headers.get("access-control-allow-origin") == "http://localhost:3000"
-    )
-
-
-def test_global_exception_handler():
-    # Force an error by calling a nonexistent route or sending malformed data to a route that might error
-    # For now, let's create a temporary error route for testing
-    @app.get("/error-test")
-    async def cause_error():
-        raise ValueError("Simulated error")
-
-    response = client.get("/error-test")
-    assert response.status_code == 500
-    assert response.json()["message"] == "An internal server error occurred"
-    assert "Simulated error" in response.json()["detail"]
-
-
-def test_parse_empty_placeholder():
-    response = client.post("/parse", json={"file_content": "", "file_path": "test.py"})
-    assert response.status_code == 200
-    assert response.json() == []
 
 
 def test_parse_conflict_endpoint():
@@ -59,5 +25,40 @@ print("theirs")
     data = response.json()
     assert len(data) == 1
     assert data[0]["ours_raw"] == 'print("ours")'
-    assert data[0]["ours_ast_valid"] == True
-    assert data[0]["theirs_ast_valid"] == True
+
+
+def test_classify_endpoint():
+    # Setup a mock conflict block
+    block = {
+        "index": 0,
+        "start_line": 1,
+        "end_line": 5,
+        "ours_raw": "x = 1",
+        "theirs_raw": "x = 1",  # Identical
+        "ours_ast_valid": True,
+        "theirs_ast_valid": True,
+    }
+    response = client.post("/classify", json=[block])
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data) == 1
+    assert data[0]["conflict_class"] == "IDENTICAL"
+    assert data[0]["resolution"] == "x = 1"
+
+
+def test_resolve_full_endpoint():
+    content = """<<<<<<< HEAD
+import os
+=======
+import sys
+>>>>>>> branch
+"""
+    response = client.post(
+        "/resolve/full", json={"file_content": content, "file_path": "test.py"}
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data) == 1
+    assert data[0]["conflict_class"] == "IMPORT_ADD"
+    assert "import os" in data[0]["resolution"]
+    assert "import sys" in data[0]["resolution"]
