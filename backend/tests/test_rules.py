@@ -5,6 +5,7 @@ from app.classifier.rules.whitespace import WhitespaceOnlyRule
 from app.classifier.rules.comment_only import CommentOnlyRule
 from app.classifier.rules.import_add import ImportAddRule
 from app.classifier.rules.additive import AdditiveRule
+from app.classifier.rules.structural import StructuralRule
 
 
 def test_identical_rule_matches():
@@ -127,7 +128,7 @@ def test_additive_rule_matches():
         start_line=1,
         end_line=5,
         ours_raw="def foo():\n    return 1",
-        theirs_raw="def bar():\n    return 2",  # Different functions
+        theirs_raw="def bar():\n    return 2",
         ours_ast_valid=True,
         theirs_ast_valid=True,
     )
@@ -144,7 +145,37 @@ def test_additive_rule_no_match():
         start_line=1,
         end_line=5,
         ours_raw="def foo():\n    return 1",
-        theirs_raw="def foo():\n    return 2",  # Same function name, different body
+        theirs_raw="def foo():\n    return 2",
+        ours_ast_valid=True,
+        theirs_ast_valid=True,
+    )
+    assert not rule.match(block)
+
+
+def test_structural_rule_matches():
+    rule = StructuralRule()
+    block = ConflictBlock(
+        index=0,
+        start_line=1,
+        end_line=5,
+        ours_raw="def foo():\n    return 1",
+        theirs_raw="def foo():\n    return 2",
+        ours_ast_valid=True,
+        theirs_ast_valid=True,
+    )
+    assert rule.match(block)
+    assert rule.resolve(block) is None
+    assert "`foo`" in rule.get_reason(block)
+
+
+def test_structural_rule_no_match():
+    rule = StructuralRule()
+    block = ConflictBlock(
+        index=0,
+        start_line=1,
+        end_line=5,
+        ours_raw="def foo():\n    return 1",
+        theirs_raw="def bar():\n    return 1",  # Different names
         ours_ast_valid=True,
         theirs_ast_valid=True,
     )
