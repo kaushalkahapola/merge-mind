@@ -35,8 +35,10 @@ class ClassifiedConflict(BaseModel):
 class AIResolutionRequest(BaseModel):
     conflict: ClassifiedConflict
     file_context: str  # ±30 lines around conflict
-    provider: str  # "anthropic" or "openai"
+    provider: Optional[str] = "openai"  # kept for legacy/logic
+    model: str = "gpt-4o"
     api_key: str
+    base_url: Optional[str] = None
 
 
 class AIResolutionResponse(BaseModel):

@@ -118,12 +118,24 @@ async def resolve_full(request: ParseRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+from app.resolver.ai_client import AIClient
+
+# ...
+
+
 @app.post("/resolve/ai", response_model=AIResolutionResponse)
 async def resolve_with_ai(request: AIResolutionRequest):
-    # TODO: Implement Phase 17-20
-    return AIResolutionResponse(
-        resolution="", explanation="Not implemented yet", confidence=0.0
-    )
+    """
+    Resolves a structural or unknown conflict using an AI provider.
+    """
+    try:
+        # User-provided API key and base_url are used per-request
+        client = AIClient(api_key=request.api_key, base_url=request.base_url)
+        response = client.resolve_conflict(request)
+        return response
+    except Exception as e:
+        logger.error(f"Error in AI resolution: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 if __name__ == "__main__":
