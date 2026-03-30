@@ -3,8 +3,6 @@ from app.models.schemas import (
     ConflictClass,
     ConflictBlock,
     ClassifiedConflict,
-    AIResolutionRequest,
-    AIResolutionResponse,
 )
 
 

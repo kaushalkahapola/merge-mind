@@ -177,7 +177,7 @@ def test_structural_rule_no_match():
         start_line=1,
         end_line=5,
         ours_raw="def foo():\n    return 1",
-        theirs_raw="def bar():\n    return 1",
+        theirs_raw="def foo():\n    return 1",
         ours_ast_valid=True,
         theirs_ast_valid=True,
     )
